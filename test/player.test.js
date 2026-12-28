@@ -83,6 +83,19 @@ test("Chromium extension with simulated TIDAL controls and a local WAV", async (
   if (!hotkey)
     await page.goto("chrome-extension://" + id + "/index.html?tab=" + target);
   await page.locator("#title").getByText("Test signal").waitFor();
+  assert.equal(await page.locator(".tile").count(), 8);
+  await page.evaluate(() => document.fonts.ready);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await web.evaluate(() => {
+    const a = document.createElement("a");
+    a.href = "/album/987";
+    a.textContent = "Sample album";
+    document.body.append(a);
+  });
+  await page.locator(".tile").getByText("Sample album").waitFor();
+  await page.fill("#search", "Sample album");
+  assert.equal(await page.locator(".tile").count(), 1);
+  await page.fill("#search", "");
   await page.click("#toggle");
   await web.locator("[data-test=pause]").waitFor();
   await page.click("#connect");
@@ -131,6 +144,9 @@ test("Chromium extension with simulated TIDAL controls and a local WAV", async (
     mimeType: "audio/wav",
     buffer,
   });
+  await page.click("#home");
+  await page.locator(".card").getByText("Local.wav").waitFor();
+  await page.click("#back");
   await page.click(".row button");
   await page.waitForFunction(
     () => Number(document.querySelector("#seek").value) > 0,
@@ -141,6 +157,7 @@ test("Chromium extension with simulated TIDAL controls and a local WAV", async (
       (t) => t.status === "stopped",
     ),
   );
+  await page.click("#menu");
   await page.click("#source");
   await page.click("#connect");
   await page.waitForSelector("#stop");
@@ -155,5 +172,70 @@ test("Chromium extension with simulated TIDAL controls and a local WAV", async (
       (t) => t.status === "stopped",
     ),
   );
+  assert.deepEqual(errors, []);
+});
+test("Mac web resources start with a simulated WebKit message handler", async (t) => {
+  const { build } = await import("esbuild");
+  const { readFileSync } = await import("node:fs");
+  const bundle = await build({
+    entryPoints: ["extension/studio.js"],
+    bundle: true,
+    write: false,
+  });
+  const browser = await chromium.launch({ channel: "chromium" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 820 },
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.webkit = {
+      messageHandlers: {
+        tidal: {
+          postMessage: async (value) => {
+            if (value.startsWith("https://"))
+              window.dispatchEvent(new Event("tidal-open"));
+            return { title: "Test player", artist: "Test", playing: false };
+          },
+        },
+      },
+    };
+  });
+  await page.route("https://studio.invalid/**", (route) => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    if (file === "index.html")
+      return route.fulfill({
+        contentType: "text/html",
+        body: readFileSync("extension/index.html", "utf8").replace(
+          'type="module" src="studio.js"',
+          'src="bundle.js"',
+        ),
+      });
+    if (file === "bundle.js")
+      return route.fulfill({
+        contentType: "application/javascript",
+        body: bundle.outputFiles[0].text,
+      });
+    return route.fulfill({ path: resolve("extension", file) });
+  });
+  await page.goto("https://studio.invalid/index.html");
+  await page.waitForSelector(".tile", { timeout: 3000 });
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(
+    await page
+      .locator("footer")
+      .evaluate((el) => el.getBoundingClientRect().bottom),
+    820,
+  );
+  if (process.env.HOME_SHOT)
+    await page.screenshot({ path: process.env.HOME_SHOT });
+  await page.click("#menu");
+  await page.click("#source");
+  await page
+    .locator("#title")
+    .getByText("Test player")
+    .waitFor({ timeout: 3000 });
+  assert.equal(await page.isVisible("#connect"), false);
   assert.deepEqual(errors, []);
 });

@@ -1,23 +1,17 @@
-import {
-  analyser,
-  audio,
-  setupEQ,
-  resume,
-  capture,
-  disconnect,
-} from "./audio.js";
+import { audio, setupEQ, resume, capture, disconnect } from "./audio.js";
 import { Queue } from "./queue.js";
 import { visuals } from "./visuals.js";
 const $ = (id) => document.getElementById(id);
 setupEQ($);
 visuals($);
+const mac = window.webkit?.messageHandlers?.tidal;
 const tab = Number(new URL(location.href).searchParams.get("tab"));
 const q = new Queue(),
   tracks = [],
   lists = new Map([["Liked songs", []]]);
 let remote = !!tab,
   live = false,
-  view = "Local files",
+  view = "Home",
   url,
   timer;
 function notify(message) {
@@ -32,17 +26,21 @@ function display(title, artist, playing) {
 }
 async function send(command = "status") {
   try {
-    const state = await chrome.tabs.sendMessage(tab, command);
+    const state = await (mac
+      ? mac.postMessage(command)
+      : chrome.tabs.sendMessage(tab, command));
     if (!remote) return;
     if (!state.title && !state.error) return;
-    if (state.error) return notify(state.error);
-    $("heading").textContent = state.title;
+    if (updateCatalog(state.cards)) drawHome(view);
+    if (state.error)
+      return command === "status" ? undefined : notify(state.error);
+
     $("byline").textContent = state.artist;
     display(state.title, state.artist || "TIDAL", state.playing);
   } catch {
     if (remote) {
       if (live) stopLive();
-      $("connect").hidden = false;
+      $("connect").hidden = !!mac;
       $("guide").textContent =
         "TIDAL unavailable. Reload the player and click the extension on that tab.";
     }
@@ -61,7 +59,7 @@ function switchMode(tidal) {
   $("seek").hidden = remote;
   $("time").hidden = remote;
   $("volume").disabled = remote && !live;
-  $("connect").hidden = !remote || live;
+  $("connect").hidden = !!mac || !remote || live;
   $("byline").hidden = !remote;
   $("meter").hidden = $("stop").hidden = !live;
   $("eyebrow").textContent = remote ? "TIDAL WEB PLAYER" : "ON THIS COMPUTER";
@@ -75,15 +73,25 @@ function switchMode(tidal) {
     : tab
       ? "Switch to TIDAL"
       : "Open TIDAL ↗";
-  $("repeat").textContent = remote ? "Repeat" : "Repeat · " + q.repeat;
+  $("repeat").title = remote ? "Repeat" : "Repeat · " + q.repeat;
+  $("repeat").textContent = !remote && q.repeat === "One" ? "↻¹" : "↻";
+  $("repeat").classList.toggle("active", !remote && q.repeat !== "Off");
   $("shuffle").classList.toggle("active", !remote && q.shuffle);
   $("favorite").textContent =
     !remote && lists.get("Liked songs").includes(q.now) ? "♥" : "♡";
   render();
 }
 $("source").onclick = async () => {
+  if (mac) {
+    switchMode(true);
+    show("Home");
+    return openTidal();
+  }
   if (!tab) return chrome.tabs.create({ url: "https://listen.tidal.com/" });
-  if (!remote) return switchMode(true);
+  if (!remote) {
+    show("Home");
+    return switchMode(true);
+  }
   try {
     const t = await chrome.tabs.update(tab, { active: true });
     await chrome.windows.update(t.windowId, { focused: true });
@@ -100,31 +108,15 @@ function stopLive() {
 }
 $("stop").onclick = stopLive;
 // A tab capture can survive cross-origin navigation. Stop it on document changes.
-chrome.tabs.onUpdated.addListener((id, change) => {
-  if (
-    id === tab &&
-    change.status === "loading" &&
-    (live || $("connect").disabled)
-  )
-    stopLive();
-});
-function meter(session) {
-  const canvas = $("meter"),
-    c = canvas.getContext("2d"),
-    bins = new Uint8Array(analyser.frequencyBinCount);
-  function frame() {
-    if (session !== generation || !live) return;
-    analyser.getByteFrequencyData(bins);
-    c.clearRect(0, 0, 960, 180);
-    for (let i = 0; i < 120; i++) {
-      const v = bins[Math.floor(2 ** (i / 12))] / 255;
-      c.fillStyle = "hsl(" + (340 + i / 3) + " 95% 62%)";
-      c.fillRect(i * 8, 89 - v * 88, 5, 2 + 176 * v);
-    }
-    requestAnimationFrame(frame);
-  }
-  frame();
-}
+if (!mac)
+  chrome.tabs.onUpdated.addListener((id, change) => {
+    if (
+      id === tab &&
+      change.status === "loading" &&
+      (live || $("connect").disabled)
+    )
+      stopLive();
+  });
 $("connect").onclick = async () => {
   const session = ++generation;
   $("connect").disabled = true;
@@ -138,7 +130,7 @@ $("connect").onclick = async () => {
     });
     if (!remote || session !== generation) return disconnect();
     live = true;
-    meter(session);
+
     switchMode(true);
   } catch (e) {
     notify(
@@ -155,16 +147,50 @@ function button(text, action, title = text) {
   b.onclick = action;
   return b;
 }
-function show(name) {
+import { homeUI, updateCatalog, openTidal } from "./home.js";
+const drawHome = homeUI({
+  local,
+  show,
+  tracks,
+  play: (t) => {
+    if (remote) local("Local files");
+    q.start(tracks, t);
+    load(t);
+  },
+});
+const historyViews = ["Home"];
+let cursor = 0;
+$("back").onclick = () => {
+  if (cursor > 0) show(historyViews[--cursor], false);
+};
+$("forward").onclick = () => {
+  if (cursor < historyViews.length - 1) show(historyViews[++cursor], false);
+};
+function show(name, remember = true) {
+  if (remember && view !== name) {
+    historyViews.splice(++cursor, Infinity, name);
+  }
+  document.querySelector("section").scrollTop = 0;
   view = name;
   $("search").value = "";
   render();
 }
 function render() {
-  $("heading").textContent = remote ? "Now on TIDAL" : view;
-  $("search").hidden = remote;
+  $("heading").textContent = view;
+  $("guide").hidden = view === "Home" || tracks.length > 0;
+  $("byline").hidden = true;
+  $("meter").hidden = true;
+  drawHome(view);
   $("rows").replaceChildren();
-  if (remote) return;
+  if (view === "Home") return;
+  if (!tracks.length) {
+    $("guide").textContent =
+      "Drop audio here or add a folder from your computer.";
+    $("rows").append(
+      button("Add folder", () => $("dir").click()),
+      button("Add files", () => $("pick").click()),
+    );
+  }
   const queue = view === "Up next";
   const list = queue ? [...q.mine, ...q.rest] : lists.get(view) || tracks;
   const indices = list
@@ -241,7 +267,7 @@ function render() {
 }
 function local(name) {
   if (remote) {
-    if (tab) send("pause");
+    if (tab || mac) send("pause");
     switchMode(false);
   }
   show(name);
@@ -251,7 +277,11 @@ $("likes").onclick = () => local("Liked songs");
 $("queue").onclick = () => local("Up next");
 $("create").onclick = () => {
   const name = prompt("Playlist name")?.trim();
-  if (!name || lists.has(name) || ["Local files", "Up next"].includes(name))
+  if (
+    !name ||
+    lists.has(name) ||
+    ["Home", "Local files", "Up next"].includes(name)
+  )
     return;
   lists.set(name, []);
   $("lists").append(button(name, () => local(name)));
@@ -307,6 +337,7 @@ const stamp = (t) =>
 audio.ontimeupdate = () => {
   if (audio.duration && isFinite(audio.duration)) {
     $("seek").value = (1000 * audio.currentTime) / audio.duration;
+    $("seek").style.setProperty("--played", $("seek").value / 10 + "%");
     $("time").textContent =
       stamp(audio.currentTime) + " / " + stamp(audio.duration);
   }
@@ -371,6 +402,11 @@ for (const [action, id] of Object.entries({
   });
 $("eq").onclick = () => document.querySelector("dialog").showModal();
 window.onkeydown = (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "l") {
+    e.preventDefault();
+    $("search").focus();
+    return;
+  }
   if (
     e.target.matches("input,select") ||
     document.querySelector("dialog[open]") ||
@@ -392,11 +428,16 @@ window.onkeydown = (e) => {
     e.preventDefault();
     $(id).click();
   }
-  if (e.key === "/" && !remote) {
+  if (e.key === "/") {
     e.preventDefault();
     $("search").focus();
   }
 };
+if (mac)
+  window.addEventListener("tidal-open", () => {
+    show("Home");
+    switchMode(true);
+  });
 switchMode(remote);
 setInterval(() => {
   if (remote && !document.hidden) send();

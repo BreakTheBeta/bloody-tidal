@@ -7,9 +7,60 @@
     <link rel="stylesheet" href="studio.css" />
   </head>
   <body>
-    <header>
-      <strong><i>♦</i> Bloody TIDAL</strong
-      ><button id="source">Open TIDAL ↗</button
+    <main>
+      <aside>
+        <button id="home"><span>⌂</span> Home</button>
+        <div class="library">
+          ◫　Your library<button id="create" title="New playlist">＋</button>
+        </div>
+        <div id="filters">
+          <button>Playlists</button><button>Albums</button
+          ><button>Artists</button><button>Mixes</button>
+        </div>
+        <div class="sort">⌕<button id="sort">Recents ☰</button></div>
+        <div id="library">
+          <button id="likes">Liked Songs <span> · Playlist</span></button
+          ><button id="all">On This Mac <span> · Files</span></button>
+          <div id="lists"></div>
+          <div id="categories"></div>
+        </div>
+      </aside>
+      <section>
+        <header>
+          <button id="back" title="Back">‹</button
+          ><button id="forward" title="Forward">›</button
+          ><label class="field"
+            ><svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.3"
+            >
+              <circle cx="10" cy="10" r="6.5" />
+              <path d="M15 15l6 6" /></svg
+            ><input
+              type="search"
+              id="search"
+              placeholder="Search"
+              aria-label="Search"
+            /><kbd>⌘L</kbd></label
+          ><button id="menu" title="Commands">⌘</button>
+        </header>
+        <div id="intro">
+          <small id="eyebrow" hidden></small>
+          <h1 id="heading"></h1>
+          <h2 id="byline" hidden></h2>
+          <p id="guide"></p>
+          <canvas id="meter" hidden width="960" height="180"></canvas>
+        </div>
+        <div id="shelves"></div>
+        <div id="rows"></div>
+      </section>
+    </main>
+    <div id="commands" hidden>
+      <button id="source">Open TIDAL ↗</button
       ><button id="files">Add audio</button
       ><button id="folder">Add folder</button>
       <input hidden type="file" accept="audio/*" multiple id="pick" /><input
@@ -19,39 +70,7 @@
         multiple
         id="dir"
       />
-      <button id="eq">Equalizer</button
-      ><button id="visual">Visualizer ↗</button>
-    </header>
-    <main>
-      <aside>
-        <small>LIBRARY</small><button id="all">Local files</button
-        ><button id="likes">♥ Liked songs</button
-        ><button id="queue">Up next</button
-        ><button id="create">＋ New playlist</button>
-        <div id="lists"></div>
-      </aside>
-      <section>
-        <div id="intro">
-          <small id="eyebrow">ON THIS COMPUTER</small>
-          <h1 id="heading">Local files</h1>
-          <h2 id="byline" hidden></h2>
-          <p id="guide">
-            Drop audio here or add a folder. For streaming, open TIDAL and click
-            the extension there.
-          </p>
-          <button hidden id="connect" class="hot">Enable live audio</button
-          ><button hidden id="stop">Stop live audio</button
-          ><canvas id="meter" hidden width="960" height="180"></canvas>
-        </div>
-        <input
-          type="search"
-          placeholder="Find a track     /"
-          id="search"
-          aria-label="Find a track"
-        />
-        <div id="rows"></div>
-      </section>
-    </main>
+    </div>
     <div id="stage" hidden>
       <canvas></canvas>
       <nav>
@@ -74,19 +93,44 @@
     <p role="status" id="notice"></p>
     <footer>
       <input id="seek" aria-label="Seek" type="range" value="0" max="1000" />
+      <img id="art" src="covers/c01.jpg" alt="" />
       <div id="info">
         <b id="title">Nothing playing</b><span id="artist"></span>
       </div>
+      <button id="favorite" aria-label="Favorite">♡</button
+      ><button id="add" title="Add audio">⊕</button>
       <div id="controls">
-        <button id="shuffle">Shuffle</button
-        ><button id="previous" aria-label="Previous">◀◀</button
+        <button id="shuffle" title="Shuffle">
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              d="M2 6h3c6 0 7 12 13 12h4m-4-4 4 4-4 4M2 18h3q3 0 5-4m4-5q2-3 4-3h4m-4-4 4 4-4 4"
+            />
+          </svg></button
+        ><button id="previous" aria-label="Previous">
+          <svg width="30" height="20" viewBox="0 0 30 20">
+            <path fill="currentColor" d="M1 10L14 2v16zM14 10L27 2v16z" />
+          </svg></button
         ><button id="toggle" aria-label="Play or pause">▶</button
-        ><button id="next" aria-label="Next">▶▶</button
-        ><button id="repeat">Repeat</button>
+        ><button id="next" aria-label="Next">
+          <svg width="30" height="20" viewBox="0 0 30 20">
+            <path fill="currentColor" d="M29 10L16 2v16zM16 10L3 2v16z" />
+          </svg></button
+        ><button id="repeat">↻</button>
       </div>
       <div id="end">
-        <button id="favorite" aria-label="Favorite">♡</button
-        ><span id="time"></span
+        <span id="time"></span
+        ><button hidden id="connect" title="Enable live audio">◎</button
+        ><button hidden id="stop" title="Stop live audio">◉</button
+        ><button id="visual" title="Visualizer">▣</button
+        ><button id="queue" title="Up next">☰</button
+        ><button id="eq" title="Equalizer">☷</button><span>◀))</span
         ><input
           aria-label="Output volume"
           id="volume"

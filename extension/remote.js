@@ -1,6 +1,5 @@
 // Keep TIDAL in control of its session, queue, and media.
-chrome.runtime.onMessage.addListener((command, sender, reply) => {
-  if (sender.id !== chrome.runtime.id) return;
+function playerCommand(command, reply) {
   const root = document.querySelector("#footerPlayer") || document;
   const find = (name) => root.querySelector('[data-test="' + name + '"]');
   const pause = find("pause");
@@ -23,7 +22,28 @@ chrome.runtime.onMessage.addListener((command, sender, reply) => {
     button.click();
   }
   const info = find("track-info") || root;
+  const cards = [];
+  const seen = new Set();
+  for (const a of document.querySelectorAll("a[href]")) {
+    if (
+      a.origin !== location.origin ||
+      !/^\/(playlist|mix|album|artist)\/[\w-]+$/.test(a.pathname) ||
+      seen.has(a.pathname)
+    )
+      continue;
+    const name = (a.innerText || a.querySelector("img")?.alt || "").trim();
+    if (!name) continue;
+    seen.add(a.pathname);
+    const src = a.querySelector("img")?.currentSrc;
+    cards.push({
+      name,
+      path: a.pathname,
+      image: src?.startsWith("https://resources.tidal.com/") ? src : null,
+    });
+    if (cards.length === 24) break;
+  }
   reply({
+    cards,
     title:
       root
         .querySelector(
@@ -35,4 +55,8 @@ chrome.runtime.onMessage.addListener((command, sender, reply) => {
       .join(", "),
     playing: !!pause,
   });
-});
+}
+if (globalThis.chrome?.runtime?.onMessage)
+  chrome.runtime.onMessage.addListener((command, sender, reply) => {
+    if (sender.id === chrome.runtime.id) playerCommand(command, reply);
+  });
