@@ -1,0 +1,268 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --red: #ff3658;
+  accent-color: var(--red);
+  font: 15px system-ui;
+  background: #0c090b;
+  color: #fff7f6;
+}
+body {
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: 74px 1fr 86px;
+  overflow: hidden;
+}
+header,
+footer,
+nav,
+#controls,
+#end,
+.row,
+#bands {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header,
+footer {
+  padding: 0 3vw;
+  background: #100b0e;
+}
+strong {
+  margin-right: auto;
+  font-size: 20px;
+  letter-spacing: -1px;
+}
+i {
+  font: 32px Georgia;
+  color: var(--red);
+  vertical-align: middle;
+  margin-right: 6px;
+}
+button,
+select,
+input {
+  border: 0;
+  background: #ffffff0e;
+  color: inherit;
+  font: inherit;
+  border-radius: 9px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+button:hover,
+button.active {
+  background: #ffffff1c;
+  color: #ff607b;
+}
+main {
+  display: grid;
+  grid-template-columns: clamp(180px, 21vw, 320px) 1fr;
+  min-height: 0;
+}
+aside,
+section {
+  overflow: auto;
+  padding: 34px 2vw;
+}
+aside button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  margin-top: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+small {
+  letter-spacing: 2px;
+  color: #f88a96;
+  font-weight: 650;
+  font-size: 11px;
+}
+section {
+  background:
+    radial-gradient(ellipse 85% 500px at 20% 0, #72111e, transparent),
+    linear-gradient(#36080e, #100a0c 460px);
+  padding: 6vh 4vw;
+}
+h1 {
+  font: normal clamp(44px, 6vw, 98px)/1 Georgia;
+  letter-spacing: -0.055em;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+p,
+span {
+  color: #cfbac1;
+}
+#search {
+  cursor: text;
+  width: min(440px, 100%);
+  border-radius: 24px;
+  margin: 24px 0;
+}
+.row {
+  border-bottom: 1px solid #ffffff0d;
+  padding: 6px 0;
+}
+.row button {
+  background: transparent;
+}
+.row button:first-child {
+  flex: 1;
+  text-align: left;
+}
+.row:hover {
+  background: #ffffff08;
+}
+#info,
+#end {
+  flex: 1;
+  min-width: 0;
+}
+#end {
+  justify-content: flex-end;
+}
+#info > *,
+.row button:first-child {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+footer {
+  position: relative;
+  z-index: 3;
+}
+footer button {
+  background: none;
+  padding: 8px;
+}
+#seek {
+  position: absolute;
+  top: -8px;
+  left: 0;
+  width: 100%;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+}
+#toggle,
+.hot {
+  background: var(--red);
+  color: white;
+  border-radius: 40px;
+}
+#toggle {
+  width: 46px;
+  height: 46px;
+  background: white;
+  color: black;
+}
+#volume {
+  width: 9vw;
+  padding: 0;
+}
+dialog {
+  background: #1b1015;
+  border: 1px solid #ffffff24;
+  border-radius: 20px;
+  padding: 32px;
+}
+dialog::backdrop {
+  background: #000a;
+}
+form {
+  float: right;
+}
+#bands {
+  margin-top: 24px;
+}
+label {
+  text-align: center;
+  font-size: 12px;
+}
+label input {
+  display: block;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  padding: 0;
+  margin: 12px auto;
+  height: 160px;
+  width: 4vw;
+}
+#stage {
+  position: fixed;
+  inset: 0 0 86px;
+  background: #080408;
+  z-index: 2;
+}
+#stage canvas {
+  width: 100%;
+  height: 100%;
+}
+nav {
+  position: absolute;
+  right: 24px;
+  top: 24px;
+}
+nav button,
+select {
+  background: #241c21;
+}
+#notice:not(:empty) {
+  position: fixed;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #421620;
+  padding: 14px;
+  border-radius: 10px;
+  z-index: 5;
+}
+@media (max-width: 850px) {
+  header,
+  footer {
+    padding: 8px;
+    flex-wrap: wrap;
+  }
+  button {
+    font-size: 12px;
+    padding: 7px;
+  }
+  #time,
+  strong {
+    display: none;
+  }
+  main {
+    grid-template-columns: 140px 1fr;
+  }
+  #controls {
+    gap: 0;
+  }
+  #volume {
+    width: 60px;
+  }
+}
+
+#meter {
+  width: 100%;
+  margin: 32px 0;
+}
+#byline {
+  font-size: 22px;
+  font-weight: 450;
+  color: #ffb2bc;
+}
+#guide {
+  max-width: 54ch;
+  line-height: 1.55;
+}
+#heading {
+  max-width: 20ch;
+}

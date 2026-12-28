@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Bloody TIDAL</title>
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <header>
+      <strong><i>♦</i> Bloody TIDAL</strong
+      ><button id="source">Open TIDAL ↗</button
+      ><button id="files">Add audio</button
+      ><button id="folder">Add folder</button>
+      <input hidden type="file" accept="audio/*" multiple id="pick" /><input
+        hidden
+        type="file"
+        webkitdirectory
+        multiple
+        id="dir"
+      />
+      <button id="eq">Equalizer</button
+      ><button id="visual">Visualizer ↗</button>
+    </header>
+    <main>
+      <aside>
+        <small>LIBRARY</small><button id="all">Local files</button
+        ><button id="likes">♥ Liked songs</button
+        ><button id="queue">Up next</button
+        ><button id="create">＋ New playlist</button>
+        <div id="lists"></div>
+      </aside>
+      <section>
+        <div id="intro">
+          <small id="eyebrow">ON THIS COMPUTER</small>
+          <h1 id="heading">Local files</h1>
+          <h2 id="byline" hidden></h2>
+          <p id="guide">
+            Drop audio here or add a folder. For streaming, open TIDAL and click
+            the extension there.
+          </p>
+          <button hidden id="connect" class="hot">Enable live audio</button
+          ><button hidden id="stop">Stop live audio</button
+          ><canvas id="meter" hidden width="960" height="180"></canvas>
+        </div>
+        <input
+          type="search"
+          placeholder="Find a track     /"
+          id="search"
+          aria-label="Find a track"
+        />
+        <div id="rows"></div>
+      </section>
+    </main>
+    <div id="stage" hidden>
+      <canvas></canvas>
+      <nav>
+        <select id="look" aria-label="Visual">
+          <option>Tunnel</option>
+          <option>Light show</option>
+          <option>Minimal</option>
+          <option>Blocks</option>
+          <option>Melt</option></select
+        ><button id="full">Full screen</button
+        ><button id="close">Close ×</button>
+      </nav>
+    </div>
+    <dialog>
+      <form method="dialog"><button>Done</button></form>
+      <h2>Equalizer</h2>
+      <select id="preset" aria-label="Preset"></select>
+      <div id="bands"></div>
+    </dialog>
+    <p role="status" id="notice"></p>
+    <footer>
+      <input id="seek" aria-label="Seek" type="range" value="0" max="1000" />
+      <div id="info">
+        <b id="title">Nothing playing</b><span id="artist"></span>
+      </div>
+      <div id="controls">
+        <button id="shuffle">Shuffle</button
+        ><button id="previous" aria-label="Previous">◀◀</button
+        ><button id="toggle" aria-label="Play or pause">▶</button
+        ><button id="next" aria-label="Next">▶▶</button
+        ><button id="repeat">Repeat</button>
+      </div>
+      <div id="end">
+        <button id="favorite" aria-label="Favorite">♡</button
+        ><span id="time"></span
+        ><input
+          aria-label="Output volume"
+          id="volume"
+          type="range"
+          value="100"
+        />
+      </div>
+    </footer>
+    <script type="module" src="studio.js"></script>
+  </body>
+</html>
