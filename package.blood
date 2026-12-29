@@ -7,7 +7,8 @@ Package {
         Dep { name: "image", source: .Blood }
     ]
     ffi: Ffi {
-        symbols: ["sf_*", "snd_pcm_*"]
+        symbols: ["sf_*", "snd_pcm_*", "SDL_*"]
+        macos: Link { libs: ["sndfile", "SDL2"], ld_flags: ["-L/opt/homebrew/lib", "-L/usr/local/lib"] }
         linux: Link { libs: ["asound", "sndfile", "harfbuzz", "wgpu_native"] }
     }
 }

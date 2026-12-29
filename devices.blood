@@ -2,8 +2,9 @@ namespace bloody
 
 struct Output { address: str, name: str }
 
-fn outputs() -> Vec<Output> needs { std.sys.Fs } {
+fn outputs() -> Vec<Output> needs { std.sys.Fs, Audio } {
     let result: Vec<Output> = [Output { address: "default", name: "System default" }]
+    if std.os.target() is .MacOs { mac_devices(mut result); return result }
     let cards = (try std.sys.Fs.list("/proc/asound")).ok() ?? return result
     for card in cards {
         if !card.name.starts_with("card") || !(card.kind is .Dir) { continue }

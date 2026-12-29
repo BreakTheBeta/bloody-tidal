@@ -1,6 +1,6 @@
 namespace bloody
 
-// SF_INFO and ALSA use the 64-bit Linux ABI.
+// libsndfile SF_INFO on 64-bit Linux and macOS.
 @derive(Copy)
 @repr(C)
 struct Info {
@@ -16,14 +16,42 @@ shareable extern service Audio {
     fn close(file: u64) -> i32 = "sf_close"
     fn read(file: u64, @ptr mut samples: [i32], frames: i64) -> i64 = "sf_readf_int"
     fn seek(file: u64, frame: i64, origin: i32) -> i64 = "sf_seek"
+    @target(os: "linux")
     fn output(mut pcm: u64, @ptr device: [u8], stream: i32, mode: i32) -> i32 = "snd_pcm_open"
+    @target(os: "linux")
     fn configure(pcm: u64, format: i32, access: i32, channels: u32, rate: u32, resample: i32, latency_us: u32) -> i32 = "snd_pcm_set_params"
+    @target(os: "linux")
     fn write(pcm: u64, @ptr samples: [i32], frames: u64) -> i64 = "snd_pcm_writei"
+    @target(os: "linux")
     fn recover(pcm: u64, code: i32, silent: i32) -> i32 = "snd_pcm_recover"
+    @target(os: "linux")
     fn delay(pcm: u64, mut frames: i64) -> i32 = "snd_pcm_delay"
+    @target(os: "linux")
     fn drain(pcm: u64) -> i32 = "snd_pcm_drain"
+    @target(os: "linux")
     fn drop(pcm: u64) -> i32 = "snd_pcm_drop"
+    @target(os: "linux")
     fn release(pcm: u64) -> i32 = "snd_pcm_close"
+    @target(os: "macos")
+    fn init(@ptr driver: [u8]) -> i32 = "SDL_AudioInit"
+    @target(os: "macos")
+    fn quit() = "SDL_AudioQuit"
+    @target(os: "macos")
+    fn device_count(capture: i32) -> i32 = "SDL_GetNumAudioDevices"
+    @target(os: "macos")
+    fn device_name(index: i32, capture: i32) -> Option<std.ffi.CStr> = "SDL_GetAudioDeviceName"
+    @target(os: "macos")
+    fn open_mac(@ptr name: Option<[u8]>, capture: i32, want: AudioSpec, mut actual: AudioSpec, changes: i32) -> u32 = "SDL_OpenAudioDevice"
+    @target(os: "macos")
+    fn queue(id: u32, @ptr data: [i32], bytes: u32) -> i32 = "SDL_QueueAudio"
+    @target(os: "macos")
+    fn queued(id: u32) -> u32 = "SDL_GetQueuedAudioSize"
+    @target(os: "macos")
+    fn pause(id: u32, paused: i32) = "SDL_PauseAudioDevice"
+    @target(os: "macos")
+    fn close_mac(id: u32) = "SDL_CloseAudioDevice"
+    @target(os: "macos")
+    fn ticks() -> u64 = "SDL_GetTicks64"
 }
 
 struct Deck {
@@ -33,13 +61,21 @@ struct Deck {
     at: i64 = 0
     sent: u64 = 0
     end: u64 = 0
+    started: bool = false
+    draining: bool = false
+    until: u64 = 0
+    period: u64 = 0
     samples: [i32; 4096] = [0; 4096]
 }
 
 fn Deck.stop(mut d: Deck) needs { Audio } {
     if d.pcm != 0 {
-        let _ = Audio.drop(d.pcm)
-        let _ = Audio.release(d.pcm)
+        if std.os.target() is .MacOs {
+            Audio.close_mac(d.pcm.to_u32())
+        } else {
+            let _ = Audio.drop(d.pcm)
+            let _ = Audio.release(d.pcm)
+        }
         d.pcm = 0
     }
     if d.file != 0 {
@@ -63,6 +99,11 @@ fn Deck.start(mut d: Deck, path: str, device: str, frame: i64) -> str needs { Au
     if frame > 0 && Audio.seek(d.file, frame, 0) != frame {
         d.stop()
         return "Cannot seek"
+    }
+    if std.os.target() is .MacOs {
+        let error = d.open_mac(device)
+        if !error.is_empty() { d.stop() }
+        return error
     }
     // Nonblocking. Never fall back to the shared mixer on failure.
     let result = Audio.output(mut d.pcm, "$device\0", 0, 1)
@@ -89,6 +130,7 @@ fn Deck.pump(mut d: Deck) -> Step needs { Audio } {
             let n = Audio.read(d.file, mut d.samples, 2048)
             if n < 0 || (n == 0 && d.at < d.meta.frames) { return .Failed("Truncated or unreadable audio") }
             if n == 0 {
+                if std.os.target() is .MacOs { return d.drain_mac() }
                 let r = Audio.drain(d.pcm)
                 if r == -11 { return .Playing }
                 if r < 0 { return .Failed("Drain failed ($r)") }
@@ -97,9 +139,13 @@ fn Deck.pump(mut d: Deck) -> Step needs { Audio } {
             d.sent = 0
             d.end = n.to_u64()
         }
-        let wrote = Audio.write(d.pcm, d.samples[d.sent * ch..d.end * ch], d.end - d.sent)
+        let wrote = if std.os.target() is .MacOs {
+            if d.queued() >= d.meta.rate.to_u64() / 10 { return .Playing }
+            d.enqueue()
+        } else { Audio.write(d.pcm, d.samples[d.sent * ch..d.end * ch], d.end - d.sent) }
         if wrote == -11 || wrote == 0 { break }
         if wrote < 0 {
+            if std.os.target() is .MacOs { return .Failed("Core Audio queue failed") }
             if Audio.recover(d.pcm, wrote.to_i32(), 1) < 0 { return .Failed("Output failed ($wrote)") }
             break
         }

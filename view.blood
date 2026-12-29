@@ -57,7 +57,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 }
                 if s.devices {
                     label(mut v, "device-title", "Audio output", 52.0, 16)
-                    label(mut v, "hint", "Direct hardware plays at full level. Turn down your amplifier first.", 16.0)
+                    label(mut v, "hint", if std.os.target() is .MacOs { "Core Audio may convert the stream to the device rate." } else { "Direct hardware plays at full level. Turn down your amplifier first." }, 16.0)
                     v.scroll("devices", ui.Box { h: .Fill }) { mut v =>
                         for i in 0..s.outputs.len() {
                             let o = s.outputs[i]
@@ -91,7 +91,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.button("next", "Next", .Next)
             v.col("output", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
                 label(mut v, "time", "${clock(s.seconds)} / ${clock(s.length)}", 15.0)
-                label(mut v, "device", "ALSA   ·   ${s.device}", 14.0, 17, 0xc8b7b9)
+                label(mut v, "device", if std.os.target() is .MacOs { "Core Audio   ·   ${s.device}" } else { "ALSA   ·   ${s.device}" }, 14.0, 17, 0xc8b7b9)
             }
         }
     }

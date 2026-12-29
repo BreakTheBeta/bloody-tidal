@@ -85,7 +85,7 @@ fn playable(path: str) -> bool {
     }
 }
 
-fn run() -> u8 needs { Audio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks } {
+fn run() -> u8 needs { std.os.Libc, Audio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks } {
     let args = std.os.args()
     let device = std.sys.Env.var("BLOODY_DEVICE") ?? "default"
     if args.len() == 1 && args[0] == "--devices" {
@@ -114,27 +114,32 @@ fn run() -> u8 needs { Audio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.St
     } else { for path in args { scan(path, mut s.files, 0) } }
     s.files.sort()
     s.filter("")
+    let assets = if std.os.target() is .MacOs {
+        let exe = std.os.self_path() ?? ""
+        let dir = std.path.parent(exe) ?? ""
+        if dir.ends_with("/Contents/MacOS") { "$dir/../Resources" } else { "." }
+    } else { "." }
     let requests: std.sync.Channel<Request> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move requests)
     let reports: std.sync.Channel<Report> = std.sync.Channel.unbounded()
     defer std.sync.Channel.release(move reports)
     scope {
         let player = fork { provide { Audio } { worker(requests, reports) } }
-        window(mut s, requests, reports)
+        window(mut s, requests, reports, assets)
         std.sync.Channel.close(requests)
         let _ = player.join()
     }
     0
 }
 
-fn window(mut s: State, requests: std.sync.Channel<Request>, reports: std.sync.Channel<Report>) needs { ui.WindowHost, std.sys.Fs } {
+fn window(mut s: State, requests: std.sync.Channel<Request>, reports: std.sync.Channel<Report>, assets: str) needs { ui.WindowHost, std.sys.Fs } {
     let submitted: u64 = 0
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let fonts = ui.app.FontSet.new()
-    fonts.add(16, "fonts/serif-title.ttf")
-    fonts.add(17, "fonts/geist-regular.ttf")
-    fonts.add(18, "fonts/geist-title.ttf")
+    fonts.add(16, "$assets/fonts/serif-title.ttf")
+    fonts.add(17, "$assets/fonts/geist-regular.ttf")
+    fonts.add(18, "$assets/fonts/geist-title.ttf")
     r.set_fonts(move fonts)
     let loaded = false
     loop {
@@ -154,7 +159,7 @@ fn window(mut s: State, requests: std.sync.Channel<Request>, reports: std.sync.C
         if !loaded && r.is_open(ui.app.MAIN) {
             loaded = true
             for name in ["02", "03", "13", "07"] {
-                let data = (try std.sys.Fs.read("covers/c$name.jpg")).ok() ?? continue
+                let data = (try std.sys.Fs.read("$assets/covers/c$name.jpg")).ok() ?? continue
                 let img = (try image.decode(data, image.Caps.default())).ok() ?? continue
                 let _ = r.with_window(ui.app.MAIN) { mut w =>
                     s.covers.push(w.upload_image(img.pixels, img.w.to_u64(), img.h.to_u64()))
@@ -183,5 +188,15 @@ fn window(mut s: State, requests: std.sync.Channel<Request>, reports: std.sync.C
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, Audio } { run() }
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, ui.WindowHost, Audio } {
+        if std.os.target() is .MacOs {
+            if Audio.init("coreaudio\0") != 0 {
+                std.sys.Stdio.eprintln("Cannot initialize Core Audio")
+                return 1
+            }
+        }
+        let result = run()
+        if std.os.target() is .MacOs { Audio.quit() }
+        result
+    }
 }

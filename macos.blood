@@ -1,0 +1,74 @@
+namespace bloody
+
+// SDL2 opens Core Audio in queue mode. The decoder and transport stay in Blood.
+@derive(Copy)
+@repr(C)
+struct AudioSpec {
+    rate: i32 = 0
+    format: u16 = 0x8020
+    channels: u8 = 0
+    silence: u8 = 0
+    samples: u16 = 512
+    padding: u16 = 0
+    size: u32 = 0
+    callback: u64 = 0
+    userdata: u64 = 0
+}
+
+fn mac_devices(mut result: Vec<Output>) needs { Audio } {
+    let count = Audio.device_count(0)
+    if count <= 0 { return }
+    for i in 0..count.to_u64() {
+        if Audio.device_name(i.to_i32(), 0) is .Some(raw) {
+            let name = raw.to_str() ?? continue
+            result.push(Output { address: "coreaudio:$name", name })
+        }
+    }
+}
+
+fn Deck.open_mac(mut d: Deck, device: str) -> str needs { Audio } {
+    let want = AudioSpec { rate: d.meta.rate, channels: d.meta.channels.to_u8() }
+    let actual = AudioSpec {}
+    let id: u32 = 0
+    if device == "default" {
+        id = Audio.open_mac(.None, 0, want, mut actual, 0)
+    } else {
+        if device.len() <= 10 || !device.starts_with("coreaudio:") { return "Unknown Core Audio device" }
+        let name: view str = device[10..]
+        let terminated = "$name\0"
+        let bytes: [u8] = terminated
+        id = Audio.open_mac(.Some(bytes), 0, want, mut actual, 0)
+    }
+    if id == 0 { return "Cannot open $device" }
+    d.pcm = id.to_u64()
+    d.draining = false
+    d.started = false
+    d.period = actual.samples.to_u64()
+    ""
+}
+
+fn Deck.queued(d: Deck) -> u64 needs { Audio } {
+    Audio.queued(d.pcm.to_u32()).to_u64() / (4 * d.meta.channels.to_u64())
+}
+
+fn Deck.enqueue(mut d: Deck) -> i64 needs { Audio } {
+    let data = d.samples[0..d.end * d.meta.channels.to_u64()]
+    let id = d.pcm.to_u32()
+    if Audio.queue(id, data, data.len().to_u32() * 4) != 0 { return -1 }
+    if !d.started {
+        Audio.pause(id, 0)
+        d.started = true
+    }
+    data.len().to_i64() / d.meta.channels.to_i64()
+}
+
+// An empty SDL queue means the final buffer has reached the callback.
+// Allow two device periods to play before closing the output.
+fn Deck.drain_mac(mut d: Deck) -> Step needs { Audio } {
+    if d.queued() > 0 { return .Playing }
+    if !d.draining {
+        d.until = Audio.ticks() + 1 + 2000 * d.period / d.meta.rate.to_u64()
+        d.draining = true
+    }
+    if Audio.ticks() < d.until { .Playing } else { .Done }
+}

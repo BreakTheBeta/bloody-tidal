@@ -12,6 +12,7 @@ struct Report {
 }
 
 fn Deck.audible(d: Deck) -> i64 needs { Audio } {
+    if std.os.target() is .MacOs { return std.num.max(0, d.at - d.queued().to_i64()) }
     let delay: i64 = 0
     if d.pcm != 0 && Audio.delay(d.pcm, mut delay) == 0 && delay > 0 {
         return std.num.max(0, d.at - delay)
