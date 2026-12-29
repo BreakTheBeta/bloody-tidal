@@ -1,0 +1,110 @@
+namespace bloody
+
+// SF_INFO and ALSA use the 64-bit Linux ABI.
+@derive(Copy)
+@repr(C)
+struct Info {
+    frames: i64 = 0
+    rate: i32 = 0
+    channels: i32 = 0
+    format: i32 = 0
+    sections: i32 = 0
+    seekable: i32 = 0
+}
+shareable extern service Audio {
+    fn open(@ptr path: [u8], mode: i32, mut info: Info) -> u64 = "sf_open"
+    fn close(file: u64) -> i32 = "sf_close"
+    fn read(file: u64, @ptr mut samples: [i32], frames: i64) -> i64 = "sf_readf_int"
+    fn seek(file: u64, frame: i64, origin: i32) -> i64 = "sf_seek"
+    fn output(mut pcm: u64, @ptr device: [u8], stream: i32, mode: i32) -> i32 = "snd_pcm_open"
+    fn configure(pcm: u64, format: i32, access: i32, channels: u32, rate: u32, resample: i32, latency_us: u32) -> i32 = "snd_pcm_set_params"
+    fn write(pcm: u64, @ptr samples: [i32], frames: u64) -> i64 = "snd_pcm_writei"
+    fn recover(pcm: u64, code: i32, silent: i32) -> i32 = "snd_pcm_recover"
+    fn delay(pcm: u64, mut frames: i64) -> i32 = "snd_pcm_delay"
+    fn drain(pcm: u64) -> i32 = "snd_pcm_drain"
+    fn drop(pcm: u64) -> i32 = "snd_pcm_drop"
+    fn release(pcm: u64) -> i32 = "snd_pcm_close"
+}
+
+struct Deck {
+    file: u64 = 0
+    pcm: u64 = 0
+    meta: Info = Info {}
+    at: i64 = 0
+    sent: u64 = 0
+    end: u64 = 0
+    samples: [i32; 4096] = [0; 4096]
+}
+
+fn Deck.stop(mut d: Deck) needs { Audio } {
+    if d.pcm != 0 {
+        let _ = Audio.drop(d.pcm)
+        let _ = Audio.release(d.pcm)
+        d.pcm = 0
+    }
+    if d.file != 0 {
+        let _ = Audio.close(d.file)
+        d.file = 0
+    }
+    d.sent = 0
+    d.end = 0
+}
+
+fn Deck.start(mut d: Deck, path: str, device: str, frame: i64) -> str needs { Audio } {
+    d.stop()
+    d.meta = Info {}
+    d.file = Audio.open("$path\0", 0x10, mut d.meta)
+    if d.file == 0 { return "Cannot open audio file" }
+    if d.meta.channels < 1 || d.meta.channels > 2 || d.meta.rate < 1 {
+        d.stop()
+        return "Expected mono or stereo audio"
+    }
+    d.at = frame
+    if frame > 0 && Audio.seek(d.file, frame, 0) != frame {
+        d.stop()
+        return "Cannot seek"
+    }
+    // Nonblocking. Never fall back to the shared mixer on failure.
+    let result = Audio.output(mut d.pcm, "$device\0", 0, 1)
+    if result < 0 {
+        d.pcm = 0
+        d.stop()
+        return "Cannot open $device ($result)"
+    }
+    // S32_LE, RW_INTERLEAVED. Integer samples stay left justified.
+    let rc = Audio.configure(d.pcm, 10, 3, d.meta.channels.to_u32(), d.meta.rate.to_u32(), 0, 180000)
+    if rc < 0 {
+        d.stop()
+        return "$device rejected the track format ($rc)"
+    }
+    ""
+}
+
+enum Step { Playing, Done, Failed(str) }
+
+fn Deck.pump(mut d: Deck) -> Step needs { Audio } {
+    let ch = d.meta.channels.to_u64()
+    for _ in 0..8u64 {
+        if d.sent == d.end {
+            let n = Audio.read(d.file, mut d.samples, 2048)
+            if n < 0 || (n == 0 && d.at < d.meta.frames) { return .Failed("Truncated or unreadable audio") }
+            if n == 0 {
+                let r = Audio.drain(d.pcm)
+                if r == -11 { return .Playing }
+                if r < 0 { return .Failed("Drain failed ($r)") }
+                return .Done
+            }
+            d.sent = 0
+            d.end = n.to_u64()
+        }
+        let wrote = Audio.write(d.pcm, d.samples[d.sent * ch..d.end * ch], d.end - d.sent)
+        if wrote == -11 || wrote == 0 { break }
+        if wrote < 0 {
+            if Audio.recover(d.pcm, wrote.to_i32(), 1) < 0 { return .Failed("Output failed ($wrote)") }
+            break
+        }
+        d.at += wrote
+        d.sent += wrote.to_u64()
+    }
+    .Playing
+}

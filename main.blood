@@ -1,0 +1,187 @@
+namespace bloody
+
+enum Msg { Pick(u64), Toggle, Next, Back, Tick, Query(str), Home, Library, Devices, Output(u64) }
+
+struct State {
+    files: Vec<str> = []
+    covers: Vec<ui.ImageId> = []
+    device: str
+    outputs: Vec<Output> = []
+    devices: bool = false
+    query: str = ""
+    matches: Vec<u64> = []
+    status: str = "Ready"
+    current: u64 = 0
+    playing: bool = false
+    restart: bool = false
+    home: bool = true
+    serial: u64 = 0
+    seconds: i64 = 0
+    length: i64 = 0
+}
+
+fn State.select(mut s: State, i: u64) {
+    if i >= s.files.len() { return }
+    s.current = i
+    s.playing = true
+    s.restart = true
+    s.serial += 1
+    s.seconds = 0
+}
+
+// Search once per edit. Painting the clock never walks the filesystem.
+fn State.filter(mut s: State, text: str) {
+    s.query = text.clone()
+    let needle = text.lower()
+    s.matches = []
+    for i in 0..s.files.len() {
+        if needle.is_empty() || s.files[i].lower().contains(needle) { s.matches.push(i) }
+    }
+}
+
+fn update(mut s: State, move m: Msg, mut _c: ui.Cmds<Msg>) {
+    match move m {
+        .Tick => {}
+        .Devices => s.devices = !s.devices
+        .Output(i) => {
+            s.device = s.outputs[i].address.clone()
+            s.devices = false
+            if s.playing { s.serial += 1 }
+        }
+        .Home => {
+            s.devices = false
+            s.home = true
+            s.filter("")
+        }
+        .Library => { s.devices = false; s.home = false }
+        .Query(q) => {
+            s.devices = false
+            s.home = false
+            s.filter(q)
+        }
+        .Pick(i) => s.select(i)
+        .Toggle => if !s.files.is_empty() { s.playing = !s.playing; s.serial += 1 }
+        .Next => s.select(s.current + 1)
+        .Back => s.select(if s.current == 0 { 0 } else { s.current - 1 })
+    }
+}
+
+fn scan(path: str, mut files: Vec<str>, depth: u64) needs { std.sys.Fs } {
+    if depth > 32 { return }
+    if (try std.sys.Fs.list(path)).ok() is .Some(entries) {
+        for e in entries {
+            if e.hidden || e.name.starts_with(".") { continue }
+            let p = std.path.join(path, e.name)
+            if e.kind is .Dir { scan(p, mut files, depth + 1) }
+            else if playable(p) { files.push(p) }
+        }
+    } else if playable(path) { files.push(path.clone()) }
+}
+
+fn playable(path: str) -> bool {
+    match (std.path.extension(path) ?? "").lower() {
+        "flac" | "wav" | "aif" | "aiff" => true
+        _ => false
+    }
+}
+
+fn run() -> u8 needs { Audio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, ui.WindowHost, std.tasks.Tasks } {
+    let args = std.os.args()
+    let device = std.sys.Env.var("BLOODY_DEVICE") ?? "default"
+    if args.len() == 1 && args[0] == "--devices" {
+        for output in outputs() { std.sys.Stdio.write_out("${output.address}   ${output.name}\n") ?? {} }
+        return 0
+    }
+    if args.len() == 2 && args[0] == "--play" {
+        let d = Deck {}
+        defer d.stop()
+        let problem = d.start(args[1], device, 0)
+        if !problem.is_empty() { std.sys.Stdio.eprintln(problem)
+            return 1 }
+        loop {
+            match d.pump() {
+                .Playing => std.sys.Clock.sleep(std.time.millis(3))
+                .Done => return 0
+                .Failed(why) => { std.sys.Stdio.eprintln(why)
+                    return 1 }
+            }
+        }
+    }
+    let s = State { device, outputs: outputs() }
+    if args.is_empty() {
+        let home = std.sys.Env.var("HOME") ?? "."
+        scan("$home/Music", mut s.files, 0)
+    } else { for path in args { scan(path, mut s.files, 0) } }
+    s.files.sort()
+    s.filter("")
+    let requests: std.sync.Channel<Request> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move requests)
+    let reports: std.sync.Channel<Report> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move reports)
+    scope {
+        let player = fork { provide { Audio } { worker(requests, reports) } }
+        window(mut s, requests, reports)
+        std.sync.Channel.close(requests)
+        let _ = player.join()
+    }
+    0
+}
+
+fn window(mut s: State, requests: std.sync.Channel<Request>, reports: std.sync.Channel<Report>) needs { ui.WindowHost, std.sys.Fs } {
+    let submitted: u64 = 0
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let fonts = ui.app.FontSet.new()
+    fonts.add(16, "fonts/serif-title.ttf")
+    fonts.add(17, "fonts/geist-regular.ttf")
+    fonts.add(18, "fonts/geist-title.ttf")
+    r.set_fonts(move fonts)
+    let loaded = false
+    loop {
+        let running = r.next(mut s,
+            { state, mut sh =>
+                sh.window_with(ui.app.MAIN, "Bloody TIDAL", ui.app.WindowSpec {
+                    kind: .Standard {
+                        initial_size: ui.Size { w: 1280.0, h: 820.0 }
+                        min: .Some(ui.Size { w: 960.0, h: 620.0 })
+                    }
+                })
+                if state.playing { sh.every("playback", std.time.millis(100), .Tick) }
+            },
+            { _id, state, mut v => draw(state, mut v) },
+            update)
+        if !running { break }
+        if !loaded && r.is_open(ui.app.MAIN) {
+            loaded = true
+            for name in ["02", "03", "13", "07"] {
+                let data = (try std.sys.Fs.read("covers/c$name.jpg")).ok() ?? continue
+                let img = (try image.decode(data, image.Caps.default())).ok() ?? continue
+                let _ = r.with_window(ui.app.MAIN) { mut w =>
+                    s.covers.push(w.upload_image(img.pixels, img.w.to_u64(), img.h.to_u64()))
+                }
+            }
+            r.invalidate(ui.app.MAIN)
+        }
+        while std.Result.ok(reports.try_recv()) is .Some(report) {
+            if report.serial != s.serial { continue }
+            s.seconds = report.second
+            s.length = report.length
+            s.status = report.status.clone()
+            if report.finished {
+                s.playing = false
+                s.select(s.current + 1)
+            }
+            if report.failed { s.playing = false }
+            r.invalidate(ui.app.MAIN)
+        }
+        if s.serial != submitted {
+            submitted = s.serial
+            let _ = requests.try_send(Request { device: s.device.clone(), serial: submitted, path: s.files[s.current].clone(), playing: s.playing, restart: s.restart })
+            s.restart = false
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, Audio } { run() }
+}
