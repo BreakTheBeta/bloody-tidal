@@ -1,0 +1,98 @@
+namespace bloody
+
+fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+fn label(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8 = 17, color: u32 = 0xffffff) {
+    v.text_box(key, text, .Fill, .Fixed(size * 1.32), v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink(color)) }))
+}
+fn title(path: str) -> str { std.path.file_name(path) ?? path.clone() }
+
+fn item(mut v: ui.View<Msg>, key: str, name: str, active: bool, move msg: Msg) {
+    v.row(key, ui.Box { h: .Fixed(36.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0),
+        style: v.style(ui.Style { radius: 8.0, hover_bg: .Some(ink(0x342427)), bg: if active { .Some(ink(0x251b1d)) } else { .None } }) }) { mut v =>
+        label(mut v, "name", name, 16.0, 17, if active { 0xff3755 } else { 0xf8eeee })
+        v.on_click(move msg)
+    }
+}
+
+fn shelf(s: State, mut v: ui.View<Msg>) {
+    let size = std.f32.min(210.0, (v.width() - 404.0) / 4.0)
+    v.row("shelf", ui.Box { h: .Fixed(size + 40.0), gap: 14.0 }) { mut v =>
+        for i in 0..std.num.min(s.covers.len(), s.files.len()) {
+            v.col("card$i", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                v.image_styled("cover", ui.Size { w: size, h: size }, s.covers[i], v.style(ui.Style { radius: 9.0 }))
+                label(mut v, "track", title(s.files[i]), 16.0)
+                v.on_click(.Pick(i))
+            }
+        }
+    }
+}
+fn clock(t: i64) -> str {
+    let sec = t % 60
+    let min = t / 60
+    if sec < 10 { "$min:0$sec" } else { "$min:$sec" }
+}
+fn draw(s: State, mut v: ui.View<Msg>) {
+    v.key(.Space, ui.Mods {}, .Toggle)
+    v.key(.Left, ui.Mods { cmd: true }, .Back)
+    v.key(.Right, ui.Mods { cmd: true }, .Next)
+    let bg = v.style(ui.Style { bg: .Some(ink(0x0b0809)) })
+    let red = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x510608), to: ink(0x0b0809), vertical: true }) })
+    let pill = v.style(ui.Style { bg: .Some(ink(0x301013)), color: .Some(ink(0xffffff)), radius: 20.0, pad: ui.Insets.xy(18.0, 0.0), font: ui.Font.sized(16.0, 17) })
+    v.col("root", ui.Box { h: .Fill, style: bg }) { mut v =>
+        v.row("body", ui.Box { h: .Fill }) { mut v =>
+            v.col("side", ui.Box { w: .Fixed(294.0), pad: ui.Insets.xy(12.0, 32.0), gap: 14.0 }) { mut v =>
+                item(mut v, "home", "Home", s.home && !s.devices, .Home)
+                label(mut v, "library", "  Your library", 18.0, 18)
+                item(mut v, "local", "On this computer", !s.home && !s.devices, .Library)
+                item(mut v, "outputs", "Audio output", s.devices, .Devices)
+                v.scroll("saved", ui.Box { h: .Fill }) { mut v =>
+                    for i in 0..std.num.min(s.files.len(), 100u64) {
+                        item(mut v, "song$i", title(s.files[i]), s.current == i && s.playing, .Pick(i))
+                    }
+                }
+            }
+            v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(32.0, 18.0), gap: 20.0, style: red }) { mut v =>
+                v.row("top", ui.Box { h: .Fixed(38.0), justify: .Center }) { mut v =>
+                    v.field("search", "Search your library", s.query, ui.FieldSpec { w: .Fixed(500.0), h: .Fixed(38.0), style: pill }, |move q| .Query(move q))
+                }
+                if s.devices {
+                    label(mut v, "device-title", "Audio output", 52.0, 16)
+                    label(mut v, "hint", if std.os.target() is .MacOs { "Core Audio may convert the stream to the device rate." } else { "Direct hardware plays at full level. Turn down your amplifier first." }, 16.0)
+                    v.scroll("devices", ui.Box { h: .Fill }) { mut v =>
+                        for i in 0..s.outputs.len() {
+                            let o = s.outputs[i]
+                            item(mut v, "output$i", "${o.name}   ·   ${o.address}", o.address == s.device, .Output(i))
+                        }
+                    }
+                    return
+                }
+                label(mut v, "heading", if s.home { "Home" } else { "On this computer" }, 52.0, 16)
+                if s.home && !s.files.is_empty() { shelf(s, mut v) }
+                label(mut v, "tracks", "Tracks", 25.0, 18)
+                if s.files.is_empty() { label(mut v, "empty", "Open a music folder or put FLAC files in ~/Music.", 16.0) }
+                v.scroll("songs", ui.Box { h: .Fill }) { mut v =>
+                    for i in s.matches {
+                        item(mut v, "row$i", title(s.files[i]), i == s.current, .Pick(i))
+                    }
+                }
+            }
+        }
+        let progress = if s.length > 0 { v.width() * s.seconds.to_f32() / s.length.to_f32() } else { 0.0 }
+        v.row("line", ui.Box { h: .Fixed(3.0), style: v.style(ui.Style { bg: .Some(ink(0x42292b)) }) }) { mut v =>
+            v.rect("elapsed", ui.Box { w: .Fixed(progress), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0xf02142)) }) })
+        }
+        v.row("player", ui.Box { h: .Fixed(84.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            v.col("track", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                label(mut v, "title", if s.files.is_empty() { "Bloody TIDAL" } else { title(s.files[s.current]) }, 17.0, 18)
+                label(mut v, "format", s.status, 14.0, 17, 0xc8b7b9)
+            }
+            v.button("back", "Previous", .Back)
+            v.button_box("play", if s.playing { "Pause" } else { "Play" }, .Fixed(88.0), .Fixed(40.0), pill, .Toggle)
+            v.button("next", "Next", .Next)
+            v.col("output", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                label(mut v, "time", "${clock(s.seconds)} / ${clock(s.length)}", 15.0)
+                label(mut v, "device", if std.os.target() is .MacOs { "Core Audio   ·   ${s.device}" } else { "ALSA   ·   ${s.device}" }, 14.0, 17, 0xc8b7b9)
+            }
+        }
+    }
+}

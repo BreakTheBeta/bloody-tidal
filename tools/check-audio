@@ -1,0 +1,25 @@
+#!/bin/sh
+# Integration test using ALSA's file sink with no physical output.
+set -eu
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+export ALSA_CONFIG_PATH="$dir/asound.conf" BLOODY_DEVICE=verify
+cat > "$ALSA_CONFIG_PATH" <<END
+pcm.verify {
+ type file
+ slave.pcm { type null }
+ file "$dir/result.raw"
+ format raw
+}
+END
+for pair in 44100:s16 48000:s32 96000:s32 192000:s32; do
+    rate=${pair%:*}
+    fmt=${pair#*:}
+    ffmpeg -nostdin -loglevel error -y -f lavfi -i "anoisesrc=seed=42:r=$rate:d=0.231" -ac 2 -sample_fmt "$fmt" "$dir/in.flac"
+    ffmpeg -nostdin -loglevel error -y -i "$dir/in.flac" -f s32le "$dir/expected.raw"
+    rm -f "$dir/result.raw"
+    out/bloody --play "$dir/in.flac"
+    cmp "$dir/expected.raw" "$dir/result.raw"
+    echo "PCM matches at $rate Hz"
+done
+if BLOODY_DEVICE=missing out/bloody --play "$dir/in.flac" 2>/dev/null; then exit 1; fi

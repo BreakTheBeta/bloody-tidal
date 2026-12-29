@@ -1,0 +1,41 @@
+namespace bloody
+
+test "filtering keeps original indices and restores the library" {
+    let s = State { files: ["one.flac", "Two.FLAC", "three.wav"], device: "null" }
+    s.filter("TWO")
+    assert s.matches.len() == 1 && s.matches[0] == 1
+    s.select(s.matches[0])
+    s.filter("")
+    assert s.current == 1 && s.matches.len() == 3
+}
+
+test "the end of the library is not a new playback request" {
+    let s = State { files: ["one.flac"], device: "null" }
+    s.select(0)
+    let serial = s.serial
+    s.select(1)
+    assert s.current == 0 && s.serial == serial
+}
+
+test "time display" {
+    assert clock(0) == "0:00"
+    assert clock(185) == "3:05"
+}
+
+@target(os: "macos")
+test "queued stereo frames and device shutdown without physical audio" {
+    provide { Audio } {
+        assert Audio.init("dummy\0") == 0
+        defer Audio.quit()
+        let d = Deck { meta: Info { rate: 96000, channels: 2 }, end: 2048 }
+        defer d.stop()
+        assert d.open_mac("default").is_empty()
+        // Keep the dummy output paused so the queue size is deterministic.
+        d.started = true
+        assert d.enqueue() == 2048
+        assert d.queued() == 2048
+        assert d.drain_mac() is .Playing
+        d.stop()
+        assert d.pcm == 0
+    }
+}

@@ -1,0 +1,25 @@
+namespace bloody
+
+struct Output { address: str, name: str }
+
+fn outputs() -> Vec<Output> needs { std.sys.Fs, Audio } {
+    let result: Vec<Output> = [Output { address: "default", name: "System default" }]
+    if std.os.target() is .MacOs { mac_devices(mut result); return result }
+    let cards = (try std.sys.Fs.list("/proc/asound")).ok() ?? return result
+    for card in cards {
+        if !card.name.starts_with("card") || !(card.kind is .Dir) { continue }
+        let dir = "/proc/asound/${card.name}"
+        let id = ((try std.sys.Fs.read_text("$dir/id")).ok() ?? "").trim()
+        if id.is_empty() { continue }
+        let info = (try std.sys.Fs.read_text("$dir/stream0")).ok() ?? id.clone()
+        let name = info.split(" at ")[0].split("\n")[0].clone()
+        let entries = (try std.sys.Fs.list(dir)).ok() ?? continue
+        for entry in entries {
+            let n = entry.name
+            if !n.starts_with("pcm") || !n.ends_with("p") || n.len() < 5 { continue }
+            let index: view str = n[3..n.len()-1]
+            result.push(Output { address: "hw:$id,$index", name: name.clone() })
+        }
+    }
+    result
+}

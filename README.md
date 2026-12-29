@@ -1,63 +1,62 @@
-# Bloody TIDAL
+# Bloody TIDAL · native Blood development branch
 
-A [Bloodify](https://github.com/awesamarth/bloodify) rebuild for TIDAL and local files. Home uses Bloodify’s Geist and Instrument Serif fonts, cover art, two-row shortcuts, library sidebar and compact player. The Mac app and Chrome extension share the same interface.
+**This branch plays local files. TIDAL login, catalog access and streaming are still missing.** The [previous release](https://github.com/BreakTheBeta/bloody-tidal/releases/tag/v1.1.0) remains available separately.
 
-![Bloody TIDAL Home in the bundled interface](docs/home.png)
+Linux and macOS share a native Blood interface built on Blood's GPU toolkit with fonts and fallback artwork from [Bloodify](https://github.com/awesamarth/bloodify). A dedicated Blood worker decodes through libsndfile and sends samples to ALSA on Linux or SDL2’s Core Audio backend on macOS. There is no browser, WebView, Sone dependency, JavaScript runtime or playback subprocess.
 
-**Compatibility preview.** The screenshot shows the shared interface running in Chromium. The Mac app requires a source build and has not been compiled or run on macOS yet. Signed-in TIDAL playback remains unverified. Protected audio may be silent during Chrome tab capture.
+## Build on 64-bit Linux
 
-## Mac app
+Install [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26), Clang 19 or newer, the [Blood UI dependencies](https://github.com/anomalyco/blood/blob/v0.0.26/pkg/ui/README.md), and the ALSA and libsndfile development packages. On Ubuntu the audio packages are `libasound2-dev` and `libsndfile1-dev`. The tested renderer is [wgpu-native 29.0.1.1](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1), with headers in `/usr/local/include/webgpu` and the shared library in `/usr/local/lib`.
 
-On macOS 15 or later with Xcode command line tools and Node 22 or newer, run from the checkout:
+Run from the repository root for access to the fonts and covers.
 
 ```sh
-npm ci --include=dev
-./mac/build.sh
+mkdir -p out
+blood build bloody.main -o out/bloody
+out/bloody --devices
+out/bloody "$HOME/Music"
+```
+
+## Build on Apple Silicon macOS 15 or newer
+
+Install Xcode, [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Homebrew. Run these commands from the repository root.
+
+```sh
+brew install libsndfile sdl2
+blood test
+tools/build-macos
 open "out/Bloody TIDAL.app"
 ```
 
-Click **⌘ → Open TIDAL** to open the official player in a separate WebKit window. Use **⌘1** to return to your library. The app reads visible cards and playback controls from that window. Sign-in and playback depend on TIDAL supporting embedded WebKit. EQ and visuals in this version of the Mac app work with local audio only. The build is ad-hoc signed.
+The script packages the fonts and artwork, signs the app locally and lists the available audio outputs. Keep the Homebrew libraries installed. This is a local development build. The Blood code has been cross-compiled to arm64 macOS object files, but linking with the Apple SDK and playback on a Mac remain unverified.
 
-## Chrome extension
+## Using either player
 
-1. Download [bloody-tidal.zip](https://github.com/BreakTheBeta/bloody-tidal/releases/latest/download/bloody-tidal.zip) and extract it to a permanent folder.
-2. In desktop Chrome 116 or later, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. From a source checkout, select `extension/`.
-3. Pin Bloody TIDAL in Chrome. Reload any open TIDAL tabs.
+Pass files or folders or start with no arguments to scan ~/Music. Search filters paths locally. Space pauses and resumes. Ctrl+Left and Ctrl+Right switch tracks on Linux. Use Command+Left and Command+Right on a Mac. The first four tracks have illustrative covers.
 
-## Home
+## macOS output
 
-The library displays links available on the connected TIDAL page. Before connecting, the genre shortcuts and cover shelves open TIDAL searches. They use illustrative artwork from Bloodify’s example library. These are discovery shortcuts, not synchronized account playlists. Type to filter Home and press Enter to search TIDAL. Use **⌘** in the upper right to open TIDAL or import a folder.
+Choose **Audio output** in the sidebar for the system default or a named Core Audio device. The app queues signed 32-bit samples at the track rate. Core Audio or SDL can resample to the device format. This path does not request exclusive access or guarantee bit-perfect output. The displayed rate is the source rate.
 
-## Listen in Chrome
+## Linux output
 
-Open [listen.tidal.com](https://listen.tidal.com/), sign in there and play a track. Click the extension on that tab or press **Alt Shift Y**. Keep the web player open. Use **Return to TIDAL** for search, your collection, lyrics, playlists, queue and playback quality. Full tracks require the appropriate account and browser support. The studio sends play, pause, previous, next, shuffle, repeat and favorite clicks to the web player.
-
-**◎ Enable live audio** routes the tab's sound through the studio. Start with low volume. Use the bottom bar to open the visualizer or EQ. If sound cuts out, click **Stop live audio** or close the studio. A reload or navigation may require reconnecting. Audio goes through the browser mixer, so output is not bit-perfect. The visuals contain motion and bright, rapidly changing light.
-
-For local playback, open the extension on any other tab, drop files into the studio or choose **Add folder**. Playback depends on Chrome's codecs. Click a filename to play, **＋** to queue, or **Add to…** to save to a session playlist. **Up next** supports moving and removing entries. Local files, likes and playlists last until you close or reload the studio. Switching to local files from the linked studio requests a pause on TIDAL.
-
-Space toggles playback. V opens or closes visuals, E opens the equalizer, S shuffles and R cycles repeat. Q opens the local queue and / searches the local list. Use the visual menu to switch between Tunnel, Light show, Minimal, Blocks and Melt.
-
-## Implementation and privacy
-
-The Mac target uses AppKit and WebKit. Both targets use JavaScript and Web Audio. TIDAL handles authentication, streaming and account features. The [public developer SDK](https://developer.tidal.com/documentation/api-sdk/api-sdk-overview) describes third-party preview playback. This project leaves full playback in the official web player.
-
-- The extension runs a theme and control script only on listen.tidal.com. It reads displayed track information and clicks existing controls. It does not read passwords, cookies or tokens.
-- The activeTab and tabCapture permissions allow opt-in audio routing. Audio is processed in memory. No recording, uploads, analytics or backend. Only EQ gains persist in local storage.
-- The queue and twelve preset curves are adapted from [Bloodify at 6ea7aed](https://github.com/awesamarth/bloodify/tree/6ea7aed1316502c939a04c16e67d385d08872a8b). The ten peaking filters, preamp and compressor use Web Audio. The five Canvas visuals reinterpret the original scenes. Bloodify's custom shader runtime, offline cache and original Blood/Metal runtime are outside this build.
-
-## Test
-
-Use Node 22 or newer. The Chrome extension runs directly from source. The Mac build uses esbuild.
+The default ALSA route may mix or resample. **Turn down your amplifier before selecting direct hardware.** Direct playback sends full-level integer samples without software volume control. Select Audio output in the sidebar or set BLOODY_DEVICE to an address from `--devices`.
 
 ```sh
-npm ci --include=dev
-npx playwright install chromium
-npm test
+BLOODY_DEVICE=hw:Pro,0 out/bloody --play "/path/to/track.flac"
 ```
 
-The integration test intercepts the TIDAL URL locally and checks controls, audio levels, visuals, EQ, local playback and capture shutdown. On Linux with xdotool and Xvfb, run `HOTKEY_TEST=1 xvfb-run -a npm test` to exercise the actual extension shortcut and Chrome's permission flow.
+The player requests the track's own rate, mono or stereo, and interleaved S32_LE. A busy or incompatible direct device fails without switching to shared output. The displayed rate comes from the source. Switching tracks reopens the device, so playback is not gapless.
 
-The artwork and adapted code come from Bloodify under the [MIT license](LICENSE). The fonts retain their [Geist](extension/fonts/Geist-OFL.txt) and [Instrument Serif](extension/fonts/InstrumentSerif-OFL.txt) SIL Open Font Licenses.
+## Verification
 
-[MIT](LICENSE) · Unofficial project, unaffiliated with TIDAL.
+```sh
+blood test
+tools/check-audio
+```
+
+Run the first command on either platform. The macOS test uses SDL’s dummy driver for queue and drain checks. Run the second command only on Linux. It uses FFmpeg and ALSA's file and null plugins. It generates deterministic noise, encodes FLAC and compares every output byte against an independent FFmpeg decode at 44.1, 48, 96 and 192 kHz. It also checks that an unavailable device fails. These tests do not measure physical DAC output.
+
+[TIDAL's public playback documentation](https://developer.tidal.com/documentation/api-sdk/api-sdk-overview) describes previews through its player SDK. This branch has no authorized native full-track source yet.
+
+[MIT](LICENSE). The typefaces retain the [Geist](fonts/Geist-OFL.txt) and [Instrument Serif](fonts/InstrumentSerif-OFL.txt) licenses.

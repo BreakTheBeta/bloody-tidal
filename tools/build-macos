@@ -1,0 +1,19 @@
+#!/bin/sh
+# Build a local Apple Silicon app against Homebrew's native libraries.
+set -eu
+cd "$(dirname "$0")/.."
+if [ "$(uname -s)-$(uname -m)" != Darwin-arm64 ]; then
+    echo 'Build on an Apple Silicon Mac with Xcode and Blood 0.0.26.' >&2
+    exit 1
+fi
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+app="out/Bloody TIDAL.app"
+contents="$app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+blood build --release bloody.main -o "$contents/MacOS/bloody"
+cp -R covers fonts LICENSE "$contents/Resources/"
+cp tools/Info.plist "$contents/Info.plist"
+plutil -lint "$contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+"$contents/MacOS/bloody" --devices

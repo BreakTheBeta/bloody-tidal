@@ -1,0 +1,67 @@
+namespace bloody
+
+// Each selection starts a new generation. A late EOF must not skip the next song.
+struct Request { device: str, serial: u64, path: str, playing: bool, restart: bool }
+struct Report {
+    serial: u64
+    second: i64 = 0
+    length: i64 = 0
+    status: str = ""
+    finished: bool = false
+    failed: bool = false
+}
+
+fn Deck.audible(d: Deck) -> i64 needs { Audio } {
+    if std.os.target() is .MacOs { return std.num.max(0, d.at - d.queued().to_i64()) }
+    let delay: i64 = 0
+    if d.pcm != 0 && Audio.delay(d.pcm, mut delay) == 0 && delay > 0 {
+        return std.num.max(0, d.at - delay)
+    }
+    d.at
+}
+
+fn worker(inbox: std.sync.Channel<Request>, reports: std.sync.Channel<Report>) needs { Audio } {
+    let d = Deck {}
+    defer d.stop()
+    let serial: u64 = 0
+    let resume: i64 = 0
+    let shown: i64 = -1
+    loop {
+        let msg = inbox.recv_timeout(if d.file == 0 { 3_600_000_000_000 } else { 5_000_000 })
+        if msg is .Err(.Closed) { break }
+        if msg is .Ok(req) {
+            serial = req.serial
+            if d.file != 0 { resume = d.audible() }
+            d.stop()
+            if req.restart { resume = 0 }
+            if !req.playing { continue }
+            let reason = d.start(req.path, req.device, resume)
+            if !reason.is_empty() {
+                let _ = reports.try_send(Report { serial, status: reason, failed: true })
+                continue
+            }
+            shown = -1
+        }
+        if d.file == 0 { continue }
+        match d.pump() {
+            .Playing => {
+                let rate = d.meta.rate.to_i64()
+                let second = d.audible() / rate
+                if shown != second {
+                    shown = second
+                    let _ = reports.try_send(Report { serial, second, length: d.meta.frames / rate, status: "$rate Hz   /   S32_LE" })
+                }
+            }
+            .Done => {
+                d.stop()
+                resume = 0
+                let _ = reports.try_send(Report { serial, finished: true })
+            }
+            .Failed(reason) => {
+                d.stop()
+                resume = 0
+                let _ = reports.try_send(Report { serial, status: reason, failed: true })
+            }
+        }
+    }
+}
